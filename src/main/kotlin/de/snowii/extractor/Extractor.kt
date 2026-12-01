@@ -24,10 +24,11 @@ class Extractor : ModInitializer {
     private val logger: Logger = LoggerFactory.getLogger(modID)
 
     override fun onInitialize() {
-        logger.info("Starting Pumpkin Extractor")
+        logger.info("Starting azalea-pumpkin-extractor")
 
 
         val extractors = arrayOf(
+            StreamCodecs(),
             Effect(),
             Potion(),
             Sounds(),
@@ -64,7 +65,7 @@ class Extractor : ModInitializer {
             return
         }
 
-        val gson = GsonBuilder().disableHtmlEscaping().create()
+        val gson = GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create()
 
         ServerLifecycleEvents.SERVER_STARTED.register(ServerLifecycleEvents.ServerStarted { server: MinecraftServer ->
             val timeInMillis = measureTimeMillis {

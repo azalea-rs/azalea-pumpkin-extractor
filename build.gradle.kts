@@ -32,6 +32,14 @@ loom {
             sourceSet("main")
         }
     }
+    runs {
+        configureEach {
+            vmArgs(
+                "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                "--add-opens=java.base/jdk.internal.reflect=ALL-UNNAMED"
+            )
+        }
+    }
 }
 
 repositories {

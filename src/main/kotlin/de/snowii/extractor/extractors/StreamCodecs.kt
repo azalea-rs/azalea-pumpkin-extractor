@@ -1,0 +1,360 @@
+package de.snowii.extractor.extractors
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
+import com.mojang.serialization.Codec
+import com.mojang.serialization.JsonOps
+import de.snowii.extractor.Extractor
+import net.fabricmc.fabric.impl.recipe.ingredient.CustomIngredientStreamCodec
+import net.minecraft.ChatFormatting
+import net.minecraft.advancements.predicates.BlockPredicate
+import net.minecraft.core.particles.ParticleTypes
+import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.ComponentSerialization
+import net.minecraft.network.chat.MutableComponent
+import net.minecraft.network.codec.ByteBufCodecs
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.network.protocol.game.ClientboundExplodePacket
+import net.minecraft.network.protocol.game.GamePacketTypes
+import net.minecraft.resources.ResourceKey
+import net.minecraft.server.MinecraftServer
+import java.lang.classfile.constantpool.ConstantPool
+import java.lang.reflect.*
+import java.util.function.IntFunction
+
+class StreamCodecs : Extractor.Extractor {
+    override fun fileName(): String {
+        return "stream_codecs.json"
+    }
+
+    override fun extract(server: MinecraftServer): JsonElement {
+        val typesToInspect = HashSet<String>()
+
+        val allClasses = findAllClasses()
+
+        val candidateFields = HashSet<Field>()
+        for (cls in allClasses) {
+            val streamCodecs = extractStreamCodecsInClass(cls)
+            candidateFields.addAll(streamCodecs)
+
+            for (field in streamCodecs) {
+                typesToInspect.add(cls.name + "::" + field.name)
+            }
+        }
+        // typesToInspect.add("net.minecraft.core.particles.DustColorTransitionOptions::STREAM_CODEC")
+
+        val obj = JsonObject()
+        for (type in typesToInspect.toSortedSet().toTypedArray()) {
+            // println("inspecting $type")
+
+            val (className, fieldName) = type.split("::")
+
+            val classInstance = Class.forName(className)
+
+            val field: Field
+            try {
+                field = classInstance.getDeclaredField(fieldName)
+            } catch (e: NoSuchFieldException) {
+                continue
+            }
+
+            field.isAccessible = true
+            val fieldValue = field.get(null)
+
+            obj.add("$className::$fieldName", handleCodec(fieldValue, candidateFields, true))
+        }
+        return obj
+    }
+
+    fun handleCodec(
+        codec: Any,
+        candidateFields: Set<Field>,
+        isBaseClass: Boolean = false
+    ): JsonElement {
+        if (!isBaseClass) {
+            val streamCodecField = findStreamCodecFieldFromValue(codec, candidateFields)
+            if (streamCodecField != null) {
+                val className = streamCodecField.declaringClass.name
+                val fieldName = streamCodecField.name
+                return JsonPrimitive("$className::$fieldName")
+            }
+        }
+
+        if (codec.javaClass.enclosingMethod == null) {
+            return JsonPrimitive("unknown class: " + codec.javaClass.name)
+        }
+
+        val obj = JsonObject()
+        val method = codec.javaClass.enclosingMethod.name
+        obj.addProperty("method", method)
+
+        if (method == "composite") {
+            handleCompositeCodec(obj, codec, candidateFields)
+            return obj
+        }
+
+
+        for (field in codec.javaClass.declaredFields) {
+            field.isAccessible = true
+            val fieldValue = field.get(codec)
+            var name = field.name.substringAfter('$')
+
+            if (method == "of" && (name == "decoder" || name == "encoder")) {
+                // manual impl
+                continue
+            }
+            if (method == "ofMember" && (name == "decoder" || name == "encoder")) {
+                // manual impl
+                continue
+            }
+            if (method == "map" && (name == "to" || name == "from")) {
+                continue
+            }
+            if (method == "unit" && name == "instance") {
+                // unit fields have nothing
+                continue
+            }
+            if (method == "registry" && name == "mapExtractor") {
+                continue
+            }
+            if (method == "holderSet" && name == "holderCodec") {
+                // redundant with the already-present registryKey field
+                continue
+            }
+            if (method == "fromCodecWithRegistries") {
+                // this is an nbt field; the rest of the fields are trying to
+                // reference non-stream codecs so they error and are not super useful to us
+                continue
+            }
+
+            if (name == "type") {
+                // avoid collisons
+                name = "kind"
+            } else if (name == "0") {
+                name = "inner"
+            }
+
+            if (method == "idMapper") {
+                if (name != "byId") continue
+                val idClass = (fieldValue as IntFunction<*>).apply(0).javaClass
+                if (idClass.isEnum) {
+                    obj.add("variants", handleEnum(idClass))
+                    continue
+                }
+            }
+
+            val asNumber = fieldValue as? Number
+            if (asNumber != null) {
+                obj.addProperty(name, asNumber)
+                continue
+            }
+            val asIntFunction = fieldValue as? IntFunction<*>
+            if (asIntFunction != null) {
+                obj.addProperty(name, asIntFunction.apply(0).javaClass.name)
+                continue
+            }
+            val asRegistryKey = fieldValue as? ResourceKey<*>
+            if (asRegistryKey != null) {
+                obj.addProperty(name, asRegistryKey.identifier().toString())
+                continue
+            }
+            obj.add(name, handleCodec(fieldValue, candidateFields))
+        }
+        return obj
+    }
+
+    fun handleEnum(cls: Class<*>): JsonArray {
+        val arr = JsonArray()
+        for (variant in cls.enumConstants) {
+            val variant = variant as Enum<*>
+            val obj = JsonObject()
+            for (field in cls.declaredFields) {
+                field.isAccessible = true
+                if (Modifier.isStatic(field.modifiers)) continue
+
+                val fieldValue = field.get(variant)
+                // ids are by index, but we provide other fields (including "name")
+                // for the user's convenience
+                if (fieldValue is Number) {
+                    obj.addProperty(field.name, fieldValue)
+                } else if (fieldValue is String) {
+                    obj.addProperty(field.name, fieldValue)
+                } else {
+                    // don't bother if the type is too complex tho
+                }
+            }
+            arr.add(obj)
+        }
+        return arr
+    }
+
+    fun handleCompositeCodec(obj: JsonObject, codec: Any, candidateFields: Set<Field>) {
+        val fieldNamesFromGetters = JsonArray()
+        val fieldTypes = JsonArray()
+
+        var possibleConstructorClasses = ArrayList<Class<*>>()
+
+        for ((i, field) in codec.javaClass.declaredFields.withIndex()) {
+            field.isAccessible = true
+            val fieldValue = field.get(codec)
+            if (field.name == $$"val$constructor") {
+                if (fieldValue.javaClass.isSynthetic) {
+                    val m = getFirstMethodInConstantPool(fieldValue.javaClass)
+                    if (m != null) {
+                        // necessary if we're not using the constructor (like ShapedRecipePattern::createFromNetwork)
+                        possibleConstructorClasses.add(m.returnType)
+                    }
+                }
+
+                // the method thing doesn't work if it's calling the ::new constructor
+                val cls = getFirstClassInConstantPool(fieldValue.javaClass)
+                    ?: throw Error("couldn't parse constant pool")
+                possibleConstructorClasses.add(cls)
+            } else if (field.name.startsWith($$"val$codec")) {
+                val codecType = handleCodec(fieldValue, candidateFields)
+                fieldTypes.add(codecType)
+            } else if (field.name.startsWith($$"val$getter")) {
+                val getterMethod = getFirstMethodInConstantPool(fieldValue.javaClass)
+                if (getterMethod == null) {
+                    fieldNamesFromGetters.add("???")
+                } else if (getterMethod.isSynthetic) {
+                    // lambda like `o -> o.commonInfo`, too hard to get the inner name :(
+                    fieldNamesFromGetters.add("???")
+                } else {
+                    fieldNamesFromGetters.add(getterMethod.name)
+                }
+            }
+        }
+
+
+        val fieldNamesFromConstructor = JsonArray()
+        for (constructorClass in possibleConstructorClasses) {
+            // there may be multiple constructors with different lengths; find
+            // the one that looks right
+            for (ctor in constructorClass.declaredConstructors) {
+                if (ctor.parameters.size != fieldTypes.size()) continue
+                for (param in ctor.parameters) {
+                    fieldNamesFromConstructor.add(param.name)
+                }
+                break
+            }
+            if (!fieldNamesFromConstructor.isEmpty) break
+            // not a constructor, so scan the methods instead
+            for (m in constructorClass.declaredMethods) {
+                if (m.returnType != constructorClass) continue
+                if (m.parameters.size != fieldTypes.size()) continue
+                if (m.isSynthetic) continue
+                for (param in m.parameters) {
+                    fieldNamesFromConstructor.add(param.name)
+                }
+                break
+            }
+            if (!fieldNamesFromConstructor.isEmpty) break
+        }
+
+        val fieldNames: JsonArray
+        if (fieldNamesFromConstructor.size() == fieldTypes.size()) {
+            // the getter names sometimes include a "get" prefix which is
+            // suboptimal, so we prefer the constructor names when possible
+            fieldNames = fieldNamesFromConstructor
+        } else {
+            fieldNames = fieldNamesFromGetters
+        }
+
+        val fields = JsonArray()
+        for ((n, t) in fieldNames.zip(fieldTypes)) {
+            val field = JsonObject()
+            field.add("name", n)
+            field.add("type", t)
+            fields.add(field)
+        }
+        obj.add("fields", fields)
+    }
+
+    fun getConstantPoolItems(cls: Class<*>, getter: String): List<Any> {
+        val getConstantPool = Class::class.java.getDeclaredMethod("getConstantPool")
+        getConstantPool.isAccessible = true
+        val constantPool = getConstantPool.invoke(cls)
+        val getSize = constantPool.javaClass.getDeclaredMethod("getSize")
+        val getClassAt = constantPool.javaClass.getDeclaredMethod(getter, Int::class.java)
+        getSize.isAccessible = true
+        getClassAt.isAccessible = true
+        val size = getSize.invoke(constantPool) as Int
+        val items = ArrayList<Any>()
+        for (i in 0..size) {
+            try {
+                items.add(getClassAt.invoke(constantPool, i))
+            } catch (e: Exception) {
+            }
+        }
+        return items
+    }
+
+    fun getFirstClassInConstantPool(fieldClass: Class<*>): Class<*>? {
+        for (item in getConstantPoolItems(fieldClass, "getClassAt")) {
+            try {
+                val cls = item as Class<*>
+                if (cls != Any::class.java && cls != fieldClass) {
+                    return cls
+                }
+            } catch (e: Exception) {
+            }
+        }
+        return null
+    }
+
+    fun getFirstMethodInConstantPool(cls: Class<*>): Method? {
+        for (item in getConstantPoolItems(cls, "getMethodAt")) {
+            try {
+                return item as Method
+            } catch (e: Exception) {
+            }
+        }
+        return null
+    }
+
+    fun findStreamCodecFieldFromValue(value: Any, candidateFields: Set<Field>): Field? {
+        for (field in candidateFields) {
+            if (field.get(null) == value) {
+                return field
+            }
+        }
+        return null
+    }
+
+    fun findAllClasses(): HashSet<Class<*>> {
+        val queue = ArrayList<Class<*>>()
+        val seen = HashSet<Class<*>>()
+        queue.add(GamePacketTypes::class.java)
+        seen.add(GamePacketTypes::class.java)
+        while (queue.isNotEmpty()) {
+            val cls = queue.removeAt(queue.size - 1)
+
+            for (item in getConstantPoolItems(cls, "getClassAt")) {
+                try {
+                    val innerCls = item as Class<*>
+                    if (innerCls.name.startsWith("net.minecraft.") && !seen.contains(innerCls)) {
+                        queue.add(innerCls)
+                        seen.add(innerCls)
+                    }
+                } catch (e: Exception) {
+                }
+            }
+        }
+
+        return seen
+    }
+
+    fun extractStreamCodecsInClass(cls: Class<*>): List<Field> {
+        val out = ArrayList<Field>()
+        for (field in cls.declaredFields) {
+            if (!Modifier.isStatic(field.modifiers)) continue
+            if (!StreamCodec::class.java.isAssignableFrom(field.type)) continue
+            field.isAccessible = true
+            out.add(field)
+        }
+        return out
+    }
+}

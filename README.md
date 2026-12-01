@@ -1,12 +1,13 @@
 # `azalea-pumpkin-extractor`
 
-A slimmed-down fork of PumpkinMC's Extractor Fabric mod, only targetting the latest Minecraft snapshot.
+A fork of PumpkinMC's Extractor Fabric mod, created for [Azalea](https://github.com/azalea-rs/azalea).
 
-This was created for use in [Azalea](https://github.com/azalea-rs/azalea)'s code generator, so features that aren't necessary for that purpose will not be maintained and might be removed in the future.
+This fork only targets the latest Minecraft snapshot, and does not share an
+identical featureset to upstream.
 
 ## Usage
 
 ```sh
 ./gradlew runServer
-# generated files are now in pumpkin_extractor_output
+# generated files are now in run/pumpkin_extractor_output
 ```
