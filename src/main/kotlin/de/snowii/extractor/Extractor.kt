@@ -29,7 +29,6 @@ class Extractor : ModInitializer {
 
         val extractors = arrayOf(
             StreamCodecs(),
-            Effect(),
             Potion(),
             Sounds(),
             WorldEvent(),
