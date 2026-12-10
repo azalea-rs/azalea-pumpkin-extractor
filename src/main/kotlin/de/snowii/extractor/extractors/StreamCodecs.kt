@@ -72,14 +72,6 @@ class StreamCodecs : Extractor.Extractor {
         codec: Any,
         isBaseClass: Boolean = false
     ): JsonElement {
-        if (codec.javaClass.name == "net.minecraft.core.component.TypedDataComponent$1") {
-            // a fake (but correct) representation, so users at least have a
-            // way to get data components
-            val obj = JsonObject()
-            obj.addProperty("method", "dispatch")
-            obj.add("variants", extractDispatchVariants(Registries.DATA_COMPONENT_TYPE as ResourceKey<*>))
-            return obj
-        }
 
         if (!isBaseClass) {
             val streamCodecField = findStreamCodecFieldFromValue(codec)
@@ -88,6 +80,15 @@ class StreamCodecs : Extractor.Extractor {
                 val fieldName = streamCodecField.name
                 return JsonPrimitive("$className::$fieldName")
             }
+        }
+
+        if (codec.javaClass.name == "net.minecraft.core.component.TypedDataComponent$1") {
+            // a fake (but correct) representation, so users at least have a
+            // way to get data components
+            val obj = JsonObject()
+            obj.addProperty("method", "dispatch")
+            obj.add("variants", extractDispatchVariants(Registries.DATA_COMPONENT_TYPE as ResourceKey<*>))
+            return obj
         }
 
         if (codec.javaClass.enclosingMethod == null) {
