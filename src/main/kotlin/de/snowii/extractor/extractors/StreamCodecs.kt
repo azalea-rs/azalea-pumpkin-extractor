@@ -406,34 +406,33 @@ class StreamCodecs : Extractor.Extractor {
         for ((i, field) in codec.javaClass.declaredFields.withIndex()) {
             field.isAccessible = true
             val fieldValue = field.get(codec)
-            println("field.name: " + field.name)
             if (field.name.startsWith($$"this$0")) {
-                println("fieldValue: " + fieldValue.javaClass.name)
                 val codecType = handleCodec(fieldValue)
                 obj.add("key", codecType)
 
-                for (field in fieldValue.javaClass.declaredFields) {
-                    println("field!! " + field.name)
+                val registryKeyField: Field
+                try {
+                    registryKeyField = fieldValue.javaClass.getDeclaredField($$"val$registryKey")
+                } catch (e: NoSuchFieldException) {
+                    continue
                 }
-
-                val registryKeyField = fieldValue.javaClass.getDeclaredField($$"val$registryKey")
-
-                // BuiltInRegistries.
 
                 registryKeyField.isAccessible = true
                 @Suppress("UNCHECKED_CAST")
                 val registryKey = registryKeyField.get(fieldValue) as ResourceKey<Registry<*>>
-
 
                 val registry = this.server!!.registryAccess().lookupOrThrow<Any>(registryKey)
                 for ((item, id) in registry.asSequence().zip(registry.listElementIds().asSequence())) {
                     val variantJson = JsonObject()
                     variantJson.addProperty("id", id.identifier().toString())
 
-                    val variantStreamCodecMethod = item.javaClass.getDeclaredMethod("streamCodec")
-                    variantStreamCodecMethod.isAccessible = true
-                    val variantStreamCodec = variantStreamCodecMethod.invoke(item)
-                    variantJson.add("codec", handleCodec(variantStreamCodec))
+                    try {
+                        val variantStreamCodecMethod = item.javaClass.getDeclaredMethod("streamCodec")
+                        variantStreamCodecMethod.isAccessible = true
+                        val variantStreamCodec = variantStreamCodecMethod.invoke(item)
+                        variantJson.add("codec", handleCodec(variantStreamCodec))
+                    } catch (e: NoSuchMethodException) {
+                    }
 
                     variants.add(variantJson)
                 }

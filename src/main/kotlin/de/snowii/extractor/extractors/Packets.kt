@@ -58,7 +58,7 @@ class Packets : Extractor.Extractor {
 
         for (factory in packets) {
             factory.listPackets { type: PacketType<*>, _: Int ->
-                when (factory.id()!!) {
+                when (factory.id()) {
                     ConnectionProtocol.HANDSHAKING -> handshakeArray.add(type.id().path)
                     ConnectionProtocol.PLAY -> playArray.add(type.id().path)
                     ConnectionProtocol.STATUS -> statusArray.add(type.id().path)
@@ -87,7 +87,7 @@ class Packets : Extractor.Extractor {
 
         for (factory in packets) {
             factory.listPackets { type: PacketType<*>, _: Int ->
-                when (factory.id()!!) {
+                when (factory.id()) {
                     ConnectionProtocol.HANDSHAKING -> error("Client bound Packet should have no handshake")
                     ConnectionProtocol.PLAY -> playArray.add(type.id().path)
                     ConnectionProtocol.STATUS -> statusArray.add(type.id().path)

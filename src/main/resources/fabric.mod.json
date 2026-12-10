@@ -9,11 +9,13 @@
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
-    "main": ["de.snowii.extractor.Extractor"]
+    "main": []
   },
+  "mixins": [
+    "extractor.mixins.json"
+  ],
   "depends": {
     "fabricloader": "*",
-    "fabric-api": "*",
     "fabric-language-kotlin": "*",
     "minecraft": "*"
   },

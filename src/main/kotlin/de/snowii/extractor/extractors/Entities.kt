@@ -26,7 +26,7 @@ class Entities : Extractor.Extractor {
         for (entityType in BuiltInRegistries.ENTITY_TYPE) {
             val entityJson = JsonObject()
             entityJson.addProperty("id", BuiltInRegistries.ENTITY_TYPE.getId(entityType))
-            val entity = entityType.create(server.overworld()!!, EntitySpawnReason.NATURAL)
+            val entity = entityType.create(server.overworld(), EntitySpawnReason.NATURAL)
             if (entity != null) {
                 if (entity is LivingEntity) {
                     entityJson.addProperty("max_health", entity.maxHealth)

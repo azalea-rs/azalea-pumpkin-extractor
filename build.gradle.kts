@@ -2,9 +2,9 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    kotlin("jvm") version "2.3.0"
     id("net.fabricmc.fabric-loom") version "1.14-SNAPSHOT"
     id("maven-publish")
+    kotlin("jvm") version "2.3.0"
 }
 
 version = project.property("mod_version") as String
@@ -56,7 +56,6 @@ dependencies {
 
     implementation("net.fabricmc:fabric-loader:${project.property("loader_version")}")
 
-    implementation("net.fabricmc.fabric-api:fabric-api:${project.property("fabric_version")}")
     implementation("net.fabricmc:fabric-language-kotlin:${project.property("kotlin_loader_version")}")
 
     // To allow for reflection

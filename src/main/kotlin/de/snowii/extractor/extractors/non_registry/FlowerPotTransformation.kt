@@ -15,11 +15,12 @@ class FlowerPotTransformation : Extractor.Extractor {
 
     override fun extract(server: MinecraftServer): JsonElement {
         val flowerPotsJson = JsonObject()
-        for ((block, pottedBlock) in FlowerPotBlock.POTTED_BY_CONTENT){
+        for ((block, pottedBlock) in FlowerPotBlock.POTTED_BY_CONTENT) {
             if (BuiltInRegistries.BLOCK.getId(block) == 0) continue
             flowerPotsJson.add(
-                BuiltInRegistries.ITEM.getId(block.asItem()!!).toString(),
-                JsonPrimitive(BuiltInRegistries.BLOCK.getId(pottedBlock)))
+                BuiltInRegistries.ITEM.getId(block.asItem()).toString(),
+                JsonPrimitive(BuiltInRegistries.BLOCK.getId(pottedBlock))
+            )
         }
 
         return flowerPotsJson
