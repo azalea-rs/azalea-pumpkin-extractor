@@ -198,11 +198,11 @@ class StreamCodecs : Extractor.Extractor {
                 field.isAccessible = true
                 if (Modifier.isStatic(field.modifiers)) continue
 
-                // ids are by index, but we provide other fields (including "name")
-                // for the user's convenience
+                // ids are by index, but we provide other fields for the user's convenience
                 when (val fieldValue = field.get(variant)) {
                     is Number -> obj.addProperty(field.name, fieldValue)
                     is String -> obj.addProperty(field.name, fieldValue)
+                    is StreamCodec<*, *> -> obj.add(field.name, handleCodec(fieldValue))
                     else -> {
                         // don't bother if the type is too complex tho
                     }
