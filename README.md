@@ -1,9 +1,6 @@
 # `azalea-pumpkin-extractor`
 
-A fork of PumpkinMC's Extractor Fabric mod, created for [Azalea](https://github.com/azalea-rs/azalea).
-
-This fork only targets the latest Minecraft snapshot, and does not share an
-identical featureset to upstream.
+A hard-fork of PumpkinMC's Extractor mod, created for [Azalea](https://github.com/azalea-rs/azalea).
 
 ## Usage
 

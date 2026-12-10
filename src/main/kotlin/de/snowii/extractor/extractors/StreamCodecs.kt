@@ -4,27 +4,18 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
-import com.mojang.serialization.Codec
-import com.mojang.serialization.JsonOps
 import de.snowii.extractor.Extractor
-import net.minecraft.ChatFormatting
-import net.minecraft.advancements.predicates.BlockPredicate
 import net.minecraft.core.Registry
-import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.network.chat.Component
-import net.minecraft.network.chat.ComponentSerialization
-import net.minecraft.network.chat.MutableComponent
-import net.minecraft.network.codec.ByteBufCodecs
+import net.minecraft.core.registries.Registries
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.game.GamePacketTypes
-import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.MinecraftServer
-import java.lang.classfile.constantpool.ConstantPool
 import java.lang.invoke.MethodType
 import java.lang.reflect.*
 import java.util.function.IntFunction
+import java.util.function.UnaryOperator
 import kotlin.streams.asSequence
 
 class StreamCodecs : Extractor.Extractor {
@@ -54,7 +45,7 @@ class StreamCodecs : Extractor.Extractor {
         this.candidateFields = candidateFields
 
         // typesToInspect.clear()
-        // typesToInspect.add("net.minecraft.core.particles.ParticleTypes::STREAM_CODEC")
+        // typesToInspect.add("net.minecraft.core.component.DataComponentType::STREAM_CODEC")
 
         val obj = JsonObject()
         for (type in typesToInspect.toSortedSet().toTypedArray()) {
@@ -81,6 +72,15 @@ class StreamCodecs : Extractor.Extractor {
         codec: Any,
         isBaseClass: Boolean = false
     ): JsonElement {
+        if (codec.javaClass.name == "net.minecraft.core.component.TypedDataComponent$1") {
+            // a fake (but correct) representation, so users at least have a
+            // way to get data components
+            val obj = JsonObject()
+            obj.addProperty("method", "dispatch")
+            obj.add("variants", extractDispatchVariants(Registries.DATA_COMPONENT_TYPE as ResourceKey<*>))
+            return obj
+        }
+
         if (!isBaseClass) {
             val streamCodecField = findStreamCodecFieldFromValue(codec)
             if (streamCodecField != null) {
@@ -141,6 +141,7 @@ class StreamCodecs : Extractor.Extractor {
                 continue
             }
 
+
             if (name == "type") {
                 // avoid collisons
                 name = "kind"
@@ -172,6 +173,17 @@ class StreamCodecs : Extractor.Extractor {
                 obj.addProperty(name, asRegistryKey.identifier().toString())
                 continue
             }
+            // StreamCodec.recursive, like in DataComponentType.factory
+            @Suppress("UNCHECKED_CAST")
+            val asUnaryOperator = fieldValue as? UnaryOperator<StreamCodec<*, *>?>
+            if (asUnaryOperator != null) {
+                try {
+                    obj.add(name, handleCodec(asUnaryOperator.apply(null) as Any))
+                    continue
+                } catch (e: NullPointerException) {
+                }
+            }
+
             obj.add(name, handleCodec(fieldValue))
         }
         return obj
@@ -290,13 +302,12 @@ class StreamCodecs : Extractor.Extractor {
             if (!fieldNamesFromConstructor.isEmpty) break
         }
 
-        val fieldNames: JsonArray
-        if (fieldNamesFromConstructor.size() == fieldTypes.size()) {
+        val fieldNames = if (fieldNamesFromConstructor.size() == fieldTypes.size()) {
             // the getter names sometimes include a "get" prefix which is
             // suboptimal, so we prefer the constructor names when possible
-            fieldNames = fieldNamesFromConstructor
+            fieldNamesFromConstructor
         } else {
-            fieldNames = fieldNamesFromGetters
+            fieldNamesFromGetters
         }
 
         val fields = JsonArray()
@@ -401,8 +412,6 @@ class StreamCodecs : Extractor.Extractor {
     }
 
     fun handleDispatchCodec(obj: JsonObject, codec: Any) {
-        val variants = JsonArray()
-
         for ((i, field) in codec.javaClass.declaredFields.withIndex()) {
             field.isAccessible = true
             val fieldValue = field.get(codec)
@@ -418,28 +427,35 @@ class StreamCodecs : Extractor.Extractor {
                 }
 
                 registryKeyField.isAccessible = true
-                @Suppress("UNCHECKED_CAST")
-                val registryKey = registryKeyField.get(fieldValue) as ResourceKey<Registry<*>>
+                val registryKey = registryKeyField.get(fieldValue) as ResourceKey<*>
 
-                val registry = this.server!!.registryAccess().lookupOrThrow<Any>(registryKey)
-                for ((item, id) in registry.asSequence().zip(registry.listElementIds().asSequence())) {
-                    val variantJson = JsonObject()
-                    variantJson.addProperty("id", id.identifier().toString())
-
-                    try {
-                        val variantStreamCodecMethod = item.javaClass.getDeclaredMethod("streamCodec")
-                        variantStreamCodecMethod.isAccessible = true
-                        val variantStreamCodec = variantStreamCodecMethod.invoke(item)
-                        variantJson.add("codec", handleCodec(variantStreamCodec))
-                    } catch (e: NoSuchMethodException) {
-                    }
-
-                    variants.add(variantJson)
-                }
+                obj.add("variants", extractDispatchVariants(registryKey))
             }
         }
 
-        obj.add("variants", variants)
+    }
+
+    fun extractDispatchVariants(registryKey: ResourceKey<*>): JsonArray {
+        val variants = JsonArray()
+
+        @Suppress("UNCHECKED_CAST")
+        val registry = this.server!!.registryAccess().lookupOrThrow<Any>(registryKey as ResourceKey<Registry<*>>)
+        for ((item, id) in registry.asSequence().zip(registry.listElementIds().asSequence())) {
+            val variantJson = JsonObject()
+            variantJson.addProperty("id", id.identifier().toString())
+
+            try {
+                val variantStreamCodecMethod = item.javaClass.getDeclaredMethod("streamCodec")
+                variantStreamCodecMethod.isAccessible = true
+                val variantStreamCodec = variantStreamCodecMethod.invoke(item)
+                variantJson.add("codec", handleCodec(variantStreamCodec))
+            } catch (e: NoSuchMethodException) {
+            }
+
+            variants.add(variantJson)
+        }
+
+        return variants
     }
 
 }
