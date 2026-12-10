@@ -177,11 +177,8 @@ class StreamCodecs : Extractor.Extractor {
             @Suppress("UNCHECKED_CAST")
             val asUnaryOperator = fieldValue as? UnaryOperator<StreamCodec<*, *>?>
             if (asUnaryOperator != null) {
-                try {
-                    obj.add(name, handleCodec(asUnaryOperator.apply(null) as Any))
-                    continue
-                } catch (e: NullPointerException) {
-                }
+                obj.add(name, handleCodec(asUnaryOperator.apply(codec as StreamCodec<*, *>) as Any))
+                continue
             }
 
             obj.add(name, handleCodec(fieldValue))
