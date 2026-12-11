@@ -15,6 +15,7 @@ import net.minecraft.server.MinecraftServer
 import java.lang.invoke.MethodType
 import java.lang.reflect.*
 import java.util.function.IntFunction
+import java.util.function.Supplier
 import java.util.function.UnaryOperator
 import kotlin.streams.asSequence
 
@@ -200,6 +201,12 @@ class StreamCodecs : Extractor.Extractor {
                     is Number -> obj.addProperty(field.name, fieldValue)
                     is String -> obj.addProperty(field.name, fieldValue)
                     is StreamCodec<*, *> -> obj.add(field.name, handleCodec(fieldValue))
+                    is Supplier<*> -> {
+                        if (fieldValue.get() is StreamCodec<*, *>) {
+                            obj.add(field.name, handleCodec(fieldValue.get()))
+                        }
+                    }
+
                     else -> {
                         // don't bother if the type is too complex tho
                     }
