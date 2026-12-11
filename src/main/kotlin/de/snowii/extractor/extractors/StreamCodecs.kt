@@ -45,7 +45,7 @@ class StreamCodecs : Extractor.Extractor {
         this.candidateFields = candidateFields
 
         // typesToInspect.clear()
-        // typesToInspect.add("net.minecraft.core.component.DataComponentType::STREAM_CODEC")
+        // typesToInspect.add($$"net.minecraft.util.debug.DebugSubscription$Update::STREAM_CODEC")
 
         val obj = JsonObject()
         for (type in typesToInspect.toSortedSet().toTypedArray()) {
@@ -72,7 +72,6 @@ class StreamCodecs : Extractor.Extractor {
         codec: Any,
         isBaseClass: Boolean = false
     ): JsonElement {
-
         if (!isBaseClass) {
             val streamCodecField = findStreamCodecFieldFromValue(codec)
             if (streamCodecField != null) {
@@ -87,7 +86,7 @@ class StreamCodecs : Extractor.Extractor {
             // way to get data components
             val obj = JsonObject()
             obj.addProperty("method", "dispatch")
-            obj.add("variants", extractDispatchVariants(Registries.DATA_COMPONENT_TYPE as ResourceKey<*>))
+            obj.add("variants", extractDispatchVariants(Registries.DATA_COMPONENT_TYPE as ResourceKey<*>, null))
             return obj
         }
 
@@ -427,13 +426,13 @@ class StreamCodecs : Extractor.Extractor {
                 registryKeyField.isAccessible = true
                 val registryKey = registryKeyField.get(fieldValue) as ResourceKey<*>
 
-                obj.add("variants", extractDispatchVariants(registryKey))
+                obj.add("variants", extractDispatchVariants(registryKey, codec))
             }
         }
 
     }
 
-    fun extractDispatchVariants(registryKey: ResourceKey<*>): JsonArray {
+    fun extractDispatchVariants(registryKey: ResourceKey<*>, originalCodec: Any?): JsonArray {
         val variants = JsonArray()
 
         @Suppress("UNCHECKED_CAST")
@@ -442,12 +441,39 @@ class StreamCodecs : Extractor.Extractor {
             val variantJson = JsonObject()
             variantJson.addProperty("id", id.identifier().toString())
 
-            try {
-                val variantStreamCodecMethod = item.javaClass.getDeclaredMethod("streamCodec")
-                variantStreamCodecMethod.isAccessible = true
-                val variantStreamCodec = variantStreamCodecMethod.invoke(item)
-                variantJson.add("codec", handleCodec(variantStreamCodec))
-            } catch (e: NoSuchMethodException) {
+            var hasSetCodec = false
+
+            // this path is used by DebugSubscription
+            if (originalCodec != null) {
+                try {
+                    val streamCodecField = findStreamCodecFieldFromValue(originalCodec)
+                    if (streamCodecField != null) {
+                        val codecStreamCodecMethod =
+                            streamCodecField.declaringClass.getDeclaredMethod("streamCodec", item.javaClass)
+                        codecStreamCodecMethod.isAccessible = true
+                        val variantStreamCodec = codecStreamCodecMethod.invoke(null, item)
+                        variantJson.add("codec", handleCodec(variantStreamCodec))
+                        hasSetCodec = true
+                    }
+
+                } catch (e: InvocationTargetException) {
+                    try {
+                        throw e.targetException
+                    } catch (e: NullPointerException) {
+                        // this happens with dedicated_server_tick_time and i'm confused
+                    }
+                } catch (e: NoSuchMethodException) {
+                }
+            }
+
+            if (!hasSetCodec) {
+                try {
+                    val variantStreamCodecMethod = item.javaClass.getDeclaredMethod("streamCodec")
+                    variantStreamCodecMethod.isAccessible = true
+                    val variantStreamCodec = variantStreamCodecMethod.invoke(item)
+                    variantJson.add("codec", handleCodec(variantStreamCodec))
+                } catch (e: NoSuchMethodException) {
+                }
             }
 
             variants.add(variantJson)
