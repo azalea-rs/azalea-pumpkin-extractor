@@ -8,6 +8,7 @@ import de.snowii.extractor.Extractor
 import net.minecraft.core.Registry
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.registries.Registries
+import net.minecraft.network.codec.EnumStreamCodec
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.game.GamePacketTypes
 import net.minecraft.resources.ResourceKey
@@ -46,7 +47,7 @@ class StreamCodecs : Extractor.Extractor {
         this.candidateFields = candidateFields
 
         // typesToInspect.clear()
-        // typesToInspect.add($$"net.minecraft.util.debug.DebugSubscription$Update::STREAM_CODEC")
+        // typesToInspect.add("net.minecraft.advancements.AdvancementType::STREAM_CODEC")
 
         val obj = JsonObject()
         for (type in typesToInspect.toSortedSet().toTypedArray()) {
@@ -64,13 +65,14 @@ class StreamCodecs : Extractor.Extractor {
             field.isAccessible = true
             val fieldValue = field.get(null)
 
-            obj.add("$className::$fieldName", handleCodec(fieldValue, true))
+            obj.add("$className::$fieldName", handleCodec(fieldValue, field, true))
         }
         return obj
     }
 
     fun handleCodec(
         codec: Any,
+        field: Field? = null,
         isBaseClass: Boolean = false
     ): JsonElement {
         if (!isBaseClass) {
@@ -89,6 +91,19 @@ class StreamCodecs : Extractor.Extractor {
             obj.addProperty("method", "dispatch")
             obj.add("variants", extractDispatchVariants(Registries.DATA_COMPONENT_TYPE as ResourceKey<*>, null))
             return obj
+        }
+        if (codec is EnumStreamCodec<*> && field != null) {
+            val generic = field.genericType
+            if (generic is ParameterizedType) {
+                val enumType = generic.actualTypeArguments.last()
+                if (enumType is Class<*>) {
+                    val obj = JsonObject()
+                    obj.addProperty("method", "enumCodec")
+                    obj.add("variants", handleEnum(enumType))
+                    return obj
+                }
+            }
+
         }
 
         if (codec.javaClass.enclosingMethod == null) {
