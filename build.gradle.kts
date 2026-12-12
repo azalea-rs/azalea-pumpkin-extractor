@@ -4,7 +4,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 plugins {
     id("net.fabricmc.fabric-loom") version "1.14-SNAPSHOT"
     id("maven-publish")
-    kotlin("jvm") version "2.3.0"
+    kotlin("jvm") version "2.5.0"
 }
 
 version = project.property("mod_version") as String
